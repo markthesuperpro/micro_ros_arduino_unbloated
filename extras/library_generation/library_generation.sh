@@ -81,7 +81,7 @@ ensure_esp32c3_toolchain() {
     fi
 
     local url
-    local archive="/tmp/riscv32-esp-elf-toolchain-\${BASHPID}.tar.gz"
+    local archive="/tmp/riscv32-esp-elf-toolchain-${BASHPID}.tar.gz"
 
     # Espressif ESP-IDF 4.4 toolchain (GCC 8.4.0), pinned to a published release.
     case "$(uname -m)" in

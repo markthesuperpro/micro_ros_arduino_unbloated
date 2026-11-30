@@ -35,6 +35,7 @@ Supported boards are:
 | [Teensy 3.5](https://www.pjrc.com/store/teensy35.html)                                                      | v1.8.5      | Not tested | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [Teensy 3.6](https://www.pjrc.com/store/teensy36.html)                                                      | v1.8.5      | Supported  | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [ESP32 Dev Module](https://docs.espressif.com/projects/arduino-esp32/en/latest/boards/ESP32-DevKitC-1.html) | v1.8.5      | Supported  | [Arduino core for the ESP32 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
+| [ESP32-C3](https://www.espressif.com/en/products/socs/esp32-c3) | - | Build target added; hardware not yet validated | RISC-V (RV32IMC / ILP32), target `esp32c3` | `colcon.meta` / `colcon_esp32_unbloated.meta` |
 
 Community contributed boards are:
 
@@ -134,6 +135,67 @@ do not combine it with `esp32` in the same invocation because both targets write
 - No firmware-size, RAM, latency, or throughput improvement is claimed until the generated archive is built and measured on the target ESP32 board.
 
 The profile is based on LibUDPard's fixed-pool, bounded-memory, and scatter/gather design principles and Libcanard's separate memory-resource and lazy-allocation principles. It reuses micro-ROS's existing configuration mechanisms rather than adding new runtime dependencies.
+
+## ESP32-C3 (RISC-V) build target
+
+The ESP32-C3 uses a 32-bit RISC-V core, so its micro-ROS archive must not be built with the
+Xtensa compiler used by the `esp32` and `esp32s3` targets. The new `esp32c3` target uses a
+separate RISC-V toolchain and writes the archive to
+`src/esp32c3/libmicroros.a`.
+
+**Build the standard profile** from the repository root:
+
+```bash
+docker run -it --rm -v "$(pwd):/project" --env MICROROS_LIBRARY_FOLDER=extras microros/micro_ros_static_library_builder:kilted -p esp32c3
+```
+
+**Build the bounded-memory profile** instead:
+
+```bash
+docker run -it --rm -v "$(pwd):/project" --env MICROROS_LIBRARY_FOLDER=extras microros/micro_ros_static_library_builder:kilted -p esp32c3_unbloated
+```
+
+The builder image currently installs the Xtensa ESP32 compiler but not the ESP32-C3 RISC-V
+compiler. When either C3 target is selected, the generation script downloads the version-pinned
+Espressif `riscv32-esp-elf` GCC 8.4.0 toolchain from its official release into the container,
+then builds with `-march=rv32imc -mabi=ilp32`. The download is limited to
+Linux x86-64 and ARM64 containers. A preinstalled toolchain can be supplied through
+`ESP32C3_TOOLCHAIN_PREFIX`, which must point to the compiler prefix including the trailing
+`riscv32-esp-elf-`.
+
+The default GCC 8.4.0 compiler is from the ESP-IDF 4.4 toolchain generation. It is not the
+same compiler version as newer Arduino ESP32 packages (for example, a package containing
+GCC 15.2.0 under `esp-rv32/2512`). The archive is built for the ESP32-C3 RV32IMC / ILP32
+target ABI, but this change does not claim that mixed compiler versions have been tested
+against every Arduino core release. For a compiler-version-matched build, mount the exact
+RISC-V compiler into the builder container and set `ESP32C3_TOOLCHAIN_PREFIX` to its
+`riscv32-esp-elf-` prefix. GCC 12 and newer split the `zicsr` and `zifencei` extensions
+from the base ISA, so set `ESP32C3_MARCH=rv32imc_zicsr_zifencei` when using such a compiler.
+The default remains `rv32imc` for the pinned GCC 8.4.0 toolchain.
+
+For example, to use an Arduino ESP32 package's GCC 15.2.0 toolchain, mount the
+`esp-rv32/2512` directory read-only and point the generator at its compiler prefix
+(adjust the host path to your installed core):
+
+```bash
+docker run -it --rm \
+  -v "$(pwd):/project" \
+  -v "/path/to/esp-rv32/2512:/opt/esp-rv32:ro" \
+  --env MICROROS_LIBRARY_FOLDER=extras \
+  --env ESP32C3_TOOLCHAIN_PREFIX=/opt/esp-rv32/bin/riscv32-esp-elf- \
+  --env ESP32C3_MARCH=rv32imc_zicsr_zifencei \
+  microros/micro_ros_static_library_builder:kilted -p esp32c3
+```
+
+This selects the compiler toolchain but does not itself prove binary compatibility with
+every Arduino core release; verify the resulting archive by compiling and linking a sketch
+with the exact board package in use.
+
+Both C3 targets write the same archive path. Run only one per invocation; do not combine
+`esp32c3` and `esp32c3_unbloated`.
+
+Hardware validation is still required before treating this target as supported on a specific
+ESP32-C3 board and Arduino core version.
 
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino

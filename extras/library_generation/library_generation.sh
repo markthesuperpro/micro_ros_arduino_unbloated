@@ -57,6 +57,72 @@ popd > /dev/null
 ######## Clean and source ########
 find /project/src/ ! -name micro_ros_arduino.h ! -name *.c ! -name *.cpp ! -name *.c.in -delete
 
+######## ESP32-C3 RISC-V toolchain bootstrap ########
+# ESP32-C3 is RISC-V; never use the Xtensa compiler used by esp32/esp32s3.
+ensure_esp32c3_toolchain() {
+    local prefix="${ESP32C3_TOOLCHAIN_PREFIX:-/uros_ws/riscv32-esp-elf/bin/riscv32-esp-elf-}"
+    local compiler="${prefix}gcc"
+    local machine
+
+    if [[ -x "$compiler" && -x "${prefix}g++" ]]; then
+        machine="$("$compiler" -dumpmachine)"
+        if [[ "$machine" != *riscv32* ]]; then
+            echo "ERROR: ESP32-C3 compiler reports '$machine', not RISC-V." >&2
+            return 1
+        fi
+        export TOOLCHAIN_PREFIX="$prefix"
+        return 0
+    fi
+
+    if [[ -n "${ESP32C3_TOOLCHAIN_PREFIX:-}" ]]; then
+        echo "ERROR: ESP32C3_TOOLCHAIN_PREFIX is set, but compiler binaries are missing." >&2
+        return 1
+    fi
+
+    local url
+    local archive="/tmp/riscv32-esp-elf-toolchain-${BASHPID}.tar.gz"
+
+    # Fallback for manual builds: Espressif GCC 8.4.0 (ESP-IDF 4.4 toolchain).
+    case "$(uname -m)" in
+        x86_64)
+            url="https://github.com/espressif/crosstool-NG/releases/download/esp-2021r2-patch5/riscv32-esp-elf-gcc8_4_0-esp-2021r2-patch5-linux-amd64.tar.gz"
+            ;;
+        aarch64|arm64)
+            url="https://github.com/espressif/crosstool-NG/releases/download/esp-2021r2-patch5/riscv32-esp-elf-gcc8_4_0-esp-2021r2-patch5-linux-arm64.tar.gz"
+            ;;
+        *)
+            echo "ERROR: No fallback ESP32-C3 compiler for host architecture '$(uname -m)'." >&2
+            return 1
+            ;;
+    esac
+
+    echo "Downloading the Espressif ESP32-C3 RISC-V toolchain..."
+    if ! wget -O "$archive" "$url"; then
+        rm -f "$archive"
+        echo "ERROR: ESP32-C3 compiler download failed." >&2
+        return 1
+    fi
+    if ! tar -xzf "$archive" -C /uros_ws; then
+        rm -f "$archive"
+        echo "ERROR: ESP32-C3 compiler extraction failed." >&2
+        return 1
+    fi
+    rm -f "$archive"
+
+    if [[ ! -x "$compiler" || ! -x "${prefix}g++" ]]; then
+        echo "ERROR: RISC-V compiler was not found at '$compiler'." >&2
+        return 1
+    fi
+
+    machine="$("$compiler" -dumpmachine)"
+    if [[ "$machine" != *riscv32* ]]; then
+        echo "ERROR: Downloaded compiler reports '$machine', not RISC-V." >&2
+        return 1
+    fi
+
+    export TOOLCHAIN_PREFIX="$prefix"
+}
+
 ######## Build for OpenCR  ########
 if [[ " ${PLATFORMS[@]} " =~ " opencr1 " ]]; then
     rm -rf firmware/build
@@ -214,6 +280,33 @@ if [[ " ${PLATFORMS[@]} " =~ " kakutef7-m7 " ]]; then
 
     mkdir -p /project/src/cortex-m7/fpv5-sp-d16-hardfp
     cp -R firmware/build/libmicroros.a /project/src/cortex-m7/fpv5-sp-d16-hardfp/libmicroros.a
+fi
+
+######## Build for ESP32-C3 (RISC-V) ########
+# Invoke with: library_generation.sh -p esp32c3
+# Use -p esp32c3_unbloated to use the bounded-memory Humble metadata profile.
+# Both targets write src/esp32c3/libmicroros.a; select only one per invocation.
+if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] && [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+    echo "ERROR: Select either esp32c3 or esp32c3_unbloated, not both." >&2
+    exit 2
+fi
+
+if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+    rm -rf firmware/build
+    ensure_esp32c3_toolchain || exit $?
+
+    ESP32C3_META=/project/extras/library_generation/colcon.meta
+    if [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+        ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
+    fi
+
+    ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META"
+
+    find firmware/build/include/ -name "*.c" -delete
+    cp -R firmware/build/include/* /project/src/
+
+    mkdir -p /project/src/esp32c3
+    cp -R firmware/build/libmicroros.a /project/src/esp32c3/libmicroros.a
 fi
 
 ######## Build for ESP32 with bounded-memory Humble profile ########

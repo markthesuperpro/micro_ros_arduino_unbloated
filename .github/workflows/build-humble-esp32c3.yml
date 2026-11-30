@@ -1,0 +1,92 @@
+name: Build Humble ESP32-C3 Arduino libraries
+
+on:
+  push:
+    branches:
+      - build/humble-esp32c3
+
+permissions:
+  contents: read
+
+jobs:
+  build-esp32c3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out Humble library
+        uses: actions/checkout@v4
+
+      - name: Download compiler matching Arduino ESP32 Core 3.x
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/riscv32-esp-elf-15.2.0.tar.xz"
+          url="https://github.com/espressif/crosstool-NG/releases/download/esp-15.2.0_20251204/riscv32-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.xz"
+          expected_sha256="ace5aae6afe98f754947be043d40173e2e22ace57754b11a394b7238eefa01cf"
+
+          curl -fL --retry 3 --retry-delay 2 "$url" -o "$archive"
+          echo "$expected_sha256  $archive" | sha256sum --check -
+
+          toolchain_dir="$RUNNER_TEMP/esp32c3-toolchain"
+          mkdir -p "$toolchain_dir"
+          tar -xJf "$archive" -C "$toolchain_dir"
+
+          compiler="$(find "$toolchain_dir" -type f -name riscv32-esp-elf-gcc -print -quit)"
+          test -n "$compiler"
+          test -x "$compiler"
+          root="$(dirname "$(dirname "$compiler")")"
+          echo "C3_TOOLCHAIN_ROOT=$root" >> "$GITHUB_ENV"
+          "$compiler" --version
+
+      - name: Pull Humble static-library builder
+        run: docker pull microros/micro_ros_static_library_builder:humble
+
+      - name: Build standard ESP32-C3 library
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -v "$C3_TOOLCHAIN_ROOT:/opt/riscv32-esp-elf:ro" \
+            -e MICROROS_LIBRARY_FOLDER=extras \
+            -e ESP32C3_TOOLCHAIN_PREFIX=/opt/riscv32-esp-elf/bin/riscv32-esp-elf- \
+            -e ESP32C3_MARCH=rv32imc_zicsr_zifencei \
+            microros/micro_ros_static_library_builder:humble -p esp32c3
+
+          test -s src/esp32c3/libmicroros.a
+          mkdir -p dist/standard
+          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/standard/micro_ros_arduino/
+
+      - name: Build unbloated ESP32-C3 library
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -v "$C3_TOOLCHAIN_ROOT:/opt/riscv32-esp-elf:ro" \
+            -e MICROROS_LIBRARY_FOLDER=extras \
+            -e ESP32C3_TOOLCHAIN_PREFIX=/opt/riscv32-esp-elf/bin/riscv32-esp-elf- \
+            -e ESP32C3_MARCH=rv32imc_zicsr_zifencei \
+            microros/micro_ros_static_library_builder:humble -p esp32c3_unbloated
+
+          test -s src/esp32c3/libmicroros.a
+          mkdir -p dist/unbloated
+          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/unbloated/micro_ros_arduino/
+
+      - name: Package Arduino IDE ZIP libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zip
+          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
+          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
+          ls -lh dist/*.zip
+
+      - name: Upload Arduino libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro_ros_arduino-humble-esp32c3
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -129,6 +129,30 @@ Increase these values if your application needs more entities or larger messages
 has not yet been built or benchmarked on ESP32 hardware; no RAM, flash, latency, or throughput
 improvement is claimed until measured.
 
+## ESP32-C3 (RISC-V) builds for Humble
+
+The Humble branch includes opt-in `esp32c3` and `esp32c3_unbloated` library-generation
+targets. Both produce `src/esp32c3/libmicroros.a` using a RISC-V compiler rather than
+the Xtensa compiler used by the classic ESP32 targets.
+
+The GitHub Actions workflow `.github/workflows/build-humble-esp32c3.yml` builds both
+profiles on GitHub-hosted runners and uploads complete Arduino library ZIPs as a workflow
+artifact. It uses Espressif GCC 15.2.0 (RV32IMC / ILP32 with `zicsr` and `zifencei`)
+to align with current Arduino ESP32 Core 3.x toolchains.
+
+After the workflow finishes, download the `micro_ros_arduino-humble-esp32c3` artifact
+from the Actions run. It contains two ready-to-install ZIPs:
+- `micro_ros_arduino-humble-esp32c3-standard.zip`
+- `micro_ros_arduino-humble-esp32c3-unbloated.zip`
+
+In Arduino IDE, use **Sketch → Include Library → Add .ZIP Library...** and select
+one of those ZIPs. Alternatively, extract the selected ZIP into your Arduino
+`libraries` folder. The C3 archive is stored at `src/esp32c3/libmicroros.a`.
+
+The default manual-builder fallback uses Espressif GCC 8.4.0. To select a separately
+installed compiler, set `ESP32C3_TOOLCHAIN_PREFIX`; for GCC 12 and newer also set
+`ESP32C3_MARCH=rv32imc_zicsr_zifencei`.
+
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino
 

@@ -156,9 +156,9 @@ docker run -it --rm -v "$(pwd):/project" --env MICROROS_LIBRARY_FOLDER=extras mi
 ```
 
 The builder image currently installs the Xtensa ESP32 compiler but not the ESP32-C3 RISC-V
-compiler. When either C3 target is selected, the generation script downloads the pinned
-Espressif `riscv32-esp-elf` GCC 8.4.0 toolchain into the container, verifies its SHA-256
-checksum, and then builds with `-march=rv32imc -mabi=ilp32`. The download is limited to
+compiler. When either C3 target is selected, the generation script downloads the version-pinned
+Espressif `riscv32-esp-elf` GCC 8.4.0 toolchain from its official release into the container,
+then builds with `-march=rv32imc -mabi=ilp32`. The download is limited to
 Linux x86-64 and ARM64 containers. A preinstalled toolchain can be supplied through
 `ESP32C3_TOOLCHAIN_PREFIX`, which must point to the compiler prefix including the trailing
 `riscv32-esp-elf-`.

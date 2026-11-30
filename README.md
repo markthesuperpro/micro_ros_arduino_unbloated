@@ -173,6 +173,24 @@ RISC-V compiler into the builder container and set `ESP32C3_TOOLCHAIN_PREFIX` to
 from the base ISA, so set `ESP32C3_MARCH=rv32imc_zicsr_zifencei` when using such a compiler.
 The default remains `rv32imc` for the pinned GCC 8.4.0 toolchain.
 
+For example, to use an Arduino ESP32 package's GCC 15.2.0 toolchain, mount the
+`esp-rv32/2512` directory read-only and point the generator at its compiler prefix
+(adjust the host path to your installed core):
+
+```bash
+docker run -it --rm \
+  -v "$(pwd):/project" \
+  -v "/path/to/esp-rv32/2512:/opt/esp-rv32:ro" \
+  --env MICROROS_LIBRARY_FOLDER=extras \
+  --env ESP32C3_TOOLCHAIN_PREFIX=/opt/esp-rv32/bin/riscv32-esp-elf- \
+  --env ESP32C3_MARCH=rv32imc_zicsr_zifencei \
+  microros/micro_ros_static_library_builder:kilted -p esp32c3
+```
+
+This selects the compiler toolchain but does not itself prove binary compatibility with
+every Arduino core release; verify the resulting archive by compiling and linking a sketch
+with the exact board package in use.
+
 Both C3 targets write the same archive path. Run only one per invocation; do not combine
 `esp32c3` and `esp32c3_unbloated`.
 

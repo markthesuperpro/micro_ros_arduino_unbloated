@@ -300,6 +300,22 @@ if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32
         ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
     fi
 
+    # Humble rcutils/strcasecmp.c calls POSIX strcasecmp functions but
+    # includes <string.h> instead of <strings.h>. GCC 15 correctly rejects
+    # the undeclared functions. Patch only this generated dependency source.
+    RCUTILS_STRCASECMP_SOURCE=/uros_ws/firmware/mcu_ws/uros/rcutils/src/strcasecmp.c
+    if [[ ! -f "$RCUTILS_STRCASECMP_SOURCE" ]]; then
+        echo "ERROR: Expected Humble rcutils source not found: $RCUTILS_STRCASECMP_SOURCE" >&2
+        exit 1
+    fi
+    if ! grep -q '^[[:space:]]*#include[[:space:]]*<strings.h>' "$RCUTILS_STRCASECMP_SOURCE"; then
+        if ! grep -q '^[[:space:]]*#include[[:space:]]*<string.h>' "$RCUTILS_STRCASECMP_SOURCE"; then
+            echo "ERROR: Could not locate <string.h> include in rcutils strcasecmp.c" >&2
+            exit 1
+        fi
+        sed -i '/^[[:space:]]*#include[[:space:]]*<string.h>[[:space:]]*$/a #include <strings.h>' "$RCUTILS_STRCASECMP_SOURCE"
+    fi
+
     ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META" || exit $?
 
     find firmware/build/include/ -name "*.c" -delete

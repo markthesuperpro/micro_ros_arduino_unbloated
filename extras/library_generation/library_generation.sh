@@ -300,7 +300,7 @@ if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32
         ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
     fi
 
-    ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META"
+    ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META" || exit $?
 
     find firmware/build/include/ -name "*.c" -delete
     cp -R firmware/build/include/* /project/src/

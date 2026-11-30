@@ -57,6 +57,84 @@ popd > /dev/null
 ######## Clean and source ########
 find /project/src/ ! -name micro_ros_arduino.h ! -name *.c ! -name *.cpp ! -name *.c.in -delete
 
+######## ESP32-C3 RISC-V toolchain bootstrap ########
+# The standard static-library-builder image includes the Xtensa compiler,
+# but ESP32-C3 requires a separate RISC-V compiler.
+ensure_esp32c3_toolchain() {
+    local prefix="${ESP32C3_TOOLCHAIN_PREFIX:-/uros_ws/riscv32-esp-elf/bin/riscv32-esp-elf-}"
+    local compiler="${prefix}gcc"
+    local machine
+
+    if [[ -x "$compiler" && -x "${prefix}g++" ]]; then
+        machine="$("$compiler" -dumpmachine)"
+        if [[ "$machine" != *riscv32* ]]; then
+            echo "ERROR: ESP32C3_TOOLCHAIN_PREFIX targets '$machine', not RISC-V." >&2
+            return 1
+        fi
+        export TOOLCHAIN_PREFIX="$prefix"
+        return 0
+    fi
+
+    if [[ -n "${ESP32C3_TOOLCHAIN_PREFIX:-}" ]]; then
+        echo "ERROR: ESP32C3_TOOLCHAIN_PREFIX is set, but its gcc/g++ binaries were not found." >&2
+        return 1
+    fi
+
+    local url
+    local sha256
+    local archive="/tmp/riscv32-esp-elf-toolchain-$.tar.gz"
+
+    # Espressif ESP-IDF 4.4.8 toolchain (GCC 8.4.0), pinned and checksum-verified.
+    case "$(uname -m)" in
+        x86_64)
+            url="https://github.com/espressif/crosstool-NG/releases/download/esp-2021r2-patch5/riscv32-esp-elf-gcc8_4_0-esp-2021r2-patch5-linux-amd64.tar.gz"
+            sha256="f7d73e5f9e2df3ea6ca8e2c95d6ca6d23d6b38fd101ea5d3012f3cb3cd59f39f"
+            ;;
+        aarch64|arm64)
+            url="https://github.com/espressif/crosstool-NG/releases/download/esp-2021r2-patch5/riscv32-esp-elf-gcc8_4_0-esp-2021r2-patch5-linux-arm64.tar.gz"
+            sha256="cf520ae3a72f65b9758ea187524b105b8b7546566d738c32e60a0df9846ef1af"
+            ;;
+        *)
+            echo "ERROR: No pinned ESP32-C3 toolchain archive for host architecture '$(uname -m)'." >&2
+            echo "Mount a RISC-V toolchain and set ESP32C3_TOOLCHAIN_PREFIX to its compiler prefix." >&2
+            return 1
+            ;;
+    esac
+
+    echo "Downloading the pinned Espressif RISC-V toolchain for ESP32-C3..."
+    if ! wget -O "$archive" "$url"; then
+        rm -f "$archive"
+        echo "ERROR: Failed to download the ESP32-C3 RISC-V toolchain." >&2
+        return 1
+    fi
+
+    if ! echo "${sha256}  ${archive}" | sha256sum -c -; then
+        rm -f "$archive"
+        echo "ERROR: ESP32-C3 toolchain checksum verification failed." >&2
+        return 1
+    fi
+
+    if ! tar -xzf "$archive" -C /uros_ws; then
+        rm -f "$archive"
+        echo "ERROR: Failed to extract the ESP32-C3 RISC-V toolchain." >&2
+        return 1
+    fi
+    rm -f "$archive"
+
+    if [[ ! -x "$compiler" || ! -x "${prefix}g++" ]]; then
+        echo "ERROR: The downloaded toolchain did not provide the expected compiler at '$compiler'." >&2
+        return 1
+    fi
+
+    machine="$("$compiler" -dumpmachine)"
+    if [[ "$machine" != *riscv32* ]]; then
+        echo "ERROR: Downloaded compiler reports target '$machine', not RISC-V." >&2
+        return 1
+    fi
+
+    export TOOLCHAIN_PREFIX="$prefix"
+}
+
 ######## Build for OpenCR  ########
 if [[ " ${PLATFORMS[@]} " =~ " opencr1 " ]]; then
     rm -rf firmware/build
@@ -214,6 +292,34 @@ if [[ " ${PLATFORMS[@]} " =~ " kakutef7-m7 " ]]; then
 
     mkdir -p /project/src/cortex-m7/fpv5-sp-d16-hardfp
     cp -R firmware/build/libmicroros.a /project/src/cortex-m7/fpv5-sp-d16-hardfp/libmicroros.a
+fi
+
+######## Build for ESP32-C3 (RISC-V) ########
+# Invoke explicitly with: library_generation.sh -p esp32c3
+# Use -p esp32c3_unbloated for the bounded-memory meta profile.
+# Both targets produce src/esp32c3/libmicroros.a, so do not select both together.
+if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] && [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+    echo "ERROR: Select either esp32c3 or esp32c3_unbloated, not both; they write the same archive." >&2
+    exit 2
+fi
+
+if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+    rm -rf firmware/build
+
+    ensure_esp32c3_toolchain
+
+    ESP32C3_META=/project/extras/library_generation/colcon.meta
+    if [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+        ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
+    fi
+
+    ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META"
+
+    find firmware/build/include/ -name "*.c" -delete
+    cp -R firmware/build/include/* /project/src/
+
+    mkdir -p /project/src/esp32c3
+    cp -R firmware/build/libmicroros.a /project/src/esp32c3/libmicroros.a
 fi
 
 ######## Build for ESP32 with bounded-memory profile ########

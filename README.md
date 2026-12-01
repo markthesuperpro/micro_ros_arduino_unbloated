@@ -1,9 +1,10 @@
 ![banner](.images/banner-dark-theme.png#gh-dark-mode-only)
 ![banner](.images/banner-light-theme.png#gh-light-mode-only)
 
-# micro-ROS for Arduino (Compatibility only for Humble)
+# micro-ROS for Arduino (Humble & [Precompiled ESP32c3 Micro_Ros_Arduino library](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306))
 
 This is a micro-ROS library for baremetal projects based on Arduino IDE or Arduino CLI.
+Download ESP32c3 Micro_ROS_Arduino library here: https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306
 
 As the build process for ROS 2 and micro-ROS is based on custom meta-build system tools and [CMake](https://cmake.org/), this library is provided as a precompiled library. However, users can rebuild their own precompiled libraries in order to modify the micro-ROS configuration or [RMW parameters](https://micro.ros.org/docs/tutorials/advanced/microxrcedds_rmw_configuration/) by customizing the respective [.meta file](https://github.com/micro-ROS/micro_ros_arduino/tree/main/extras/library_generation).
 
@@ -11,11 +12,13 @@ As the build process for ROS 2 and micro-ROS is based on custom meta-build syste
   - [Supported boards](#supported-boards)
   - [How to use the precompiled library](#how-to-use-the-precompiled-library)
     - [Arduino IDE](#arduino-ide)
+    - [ESP32c3 Micro_Ros_Arduino library](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306)
     - [PlatformIO](#platformio)
   - [How to build the precompiled library](#how-to-build-the-precompiled-library)
   - [Patch Arduino board for support precompiled libraries](#patch-arduino-board-for-support-precompiled-libraries)
     - [Patch Teensyduino](#patch-teensyduino)
     - [Patch SAM](#patch-sam)
+    - [ESP32c3 Micro_Ros_Arduino library (PATCHED)](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306)
   - [Purpose of the Project](#purpose-of-the-project)
   - [License](#license)
   - [Known Issues/Limitations](#known-issueslimitations)
@@ -35,6 +38,7 @@ Supported boards are:
 | [Teensy 3.5](https://www.pjrc.com/store/teensy35.html)                                                      | v1.8.5      | Not tested | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [Teensy 3.6](https://www.pjrc.com/store/teensy36.html)                                                      | v1.8.5      | Supported  | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [ESP32 Dev Module](https://docs.espressif.com/projects/arduino-esp32/en/latest/boards/ESP32-DevKitC-1.html) | v1.8.5      | Supported  | [Arduino core for the ESP32 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
+| [ESP32c3 Dev Module]([https://www.pjrc.com/store/teensy36.html](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306))                                                      | v1.8.5      | Supported  | [Arduino core for the ESP32c3 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
 
 Community contributed boards are:
 
@@ -60,7 +64,7 @@ You can find the available precompiled ROS 2 types for messages and services in 
 
 ### Arduino IDE
 
-Go to [link to release section](https://github.com/micro-ROS/micro_ros_arduino/releases) and download the last release of micro-ROS library for Arduino.
+Go to [link to release section](https://github.com/micro-ROS/micro_ros_arduino/releases) or [link to release section]([https://github.com/micro-ROS/micro_ros_arduino/releases](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306)) for ESP32c3 and download the last release of micro-ROS library for Arduino.
 
 Include it in your project using `Sketch -> Include library -> Add .ZIP Library...`
 

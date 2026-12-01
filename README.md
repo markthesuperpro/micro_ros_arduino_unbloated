@@ -38,7 +38,7 @@ Supported boards are:
 | [Teensy 3.5](https://www.pjrc.com/store/teensy35.html)                                                      | v1.8.5      | Not tested | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [Teensy 3.6](https://www.pjrc.com/store/teensy36.html)                                                      | v1.8.5      | Supported  | [Based on Teensyduino (1.58.x)](https://www.pjrc.com/arduino-ide-2-0-0-teensy-support/)                       | `colcon_lowmem.meta`     |
 | [ESP32 Dev Module](https://docs.espressif.com/projects/arduino-esp32/en/latest/boards/ESP32-DevKitC-1.html) | v1.8.5      | Supported  | [Arduino core for the ESP32 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
-| [ESP32c3 Dev Module]([https://www.pjrc.com/store/teensy36.html](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306))                                                      | v1.8.5      | Supported  | [Arduino core for the ESP32c3 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
+| [ESP32c3 Dev Module](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306)                                                      | v1.8.5      | Supported  | [Arduino core for the ESP32c3 (v2.0.2)](https://github.com/espressif/arduino-esp32/releases/tag/2.0.2) | `colcon.meta`            |
 
 Community contributed boards are:
 

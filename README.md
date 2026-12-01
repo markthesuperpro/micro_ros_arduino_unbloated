@@ -64,7 +64,7 @@ You can find the available precompiled ROS 2 types for messages and services in 
 
 ### Arduino IDE
 
-Go to [link to release section](https://github.com/micro-ROS/micro_ros_arduino/releases) or [link to release section]([https://github.com/micro-ROS/micro_ros_arduino/releases](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306)) for ESP32c3 and download the last release of micro-ROS library for Arduino.
+Go to [link to release section](https://github.com/micro-ROS/micro_ros_arduino/releases) or [link to release section](https://github.com/markthesuperpro/micro_ros_arduino_unbloated/actions/runs/46555549905/artifacts/15442159306) for ESP32c3 and download the last release of micro-ROS library for Arduino.
 
 Include it in your project using `Sketch -> Include library -> Add .ZIP Library...`
 

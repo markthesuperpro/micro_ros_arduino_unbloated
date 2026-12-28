@@ -206,9 +206,10 @@ extern "C"
     }
 
     // UDP datagrams are atomic: a short write is a failed datagram, not a
-    // partially successful XRCE packet. Retry only temporary queue pressure
-    // or an interrupted system call, and keep the socket for those errors.
-    for (uint8_t attempt = 0; attempt < 2; ++attempt)
+    // partially successful XRCE packet. lwIP can report ENOMEM/ENOBUFS while
+    // Wi-Fi TX buffers drain, so retry transient pressure with a bounded delay.
+    // Three attempts cap added waiting at 2 ms per XRCE datagram.
+    for (uint8_t attempt = 0; attempt < 3; ++attempt)
     {
       const ssize_t sent = send(udp_socket, buf, len, 0);
       if (sent == (ssize_t)len)
@@ -230,7 +231,7 @@ extern "C"
           error == EAGAIN || error == EWOULDBLOCK ||
           error == EINTR || error == ENOMEM || error == ENOBUFS;
 
-      if (temporary_error && attempt == 0)
+      if (temporary_error && attempt < 2)
       {
         if (error != EINTR)
         {

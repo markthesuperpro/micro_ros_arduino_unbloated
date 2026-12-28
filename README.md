@@ -184,10 +184,11 @@ time with `MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS`.
 
 The standard `esp32c3` target uses a separate `colcon_esp32c3.meta` profile. It
 keeps the custom XRCE transport MTU at 512 bytes and sets
-`RMW_UXRCE_STREAM_HISTORY_OUTPUT=8`. Reliable output can therefore carry a
-serialized message up to the configured eight-MTU history limit (4,096 bytes),
-subject to XRCE protocol overhead and the Agent's matching limits. This adds
-approximately 2 KiB of output history compared with the default four-MTU setting.
+`RMW_UXRCE_STREAM_HISTORY_OUTPUT=8`. That gives the reliable output stream a
+4,096-byte raw buffer budget; usable serialized payload is lower because each
+XRCE fragment has protocol overhead. The effective limit must also fit the
+Agent's matching reliable-stream configuration. This adds approximately 2 KiB
+of output history compared with the default four-MTU setting.
 The change is isolated to the standard ESP32-C3 library build; the shared
 `colcon.meta`, classic ESP32, ESP32-S3, and `esp32c3_unbloated` profile are
 unchanged.

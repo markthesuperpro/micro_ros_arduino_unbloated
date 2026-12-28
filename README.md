@@ -215,32 +215,6 @@ storage, with `capacity` large enough for every item and `size` set to the
 number of populated items. The micro-ROS message structs do not allocate these
 sequence buffers automatically.
 
-The standard `esp32c3` target uses a separate `colcon_esp32c3.meta` profile. It
-keeps the custom XRCE transport MTU at 512 bytes and sets
-`RMW_UXRCE_STREAM_HISTORY_OUTPUT=8`. That gives the reliable output stream a
-4,096-byte raw buffer budget; usable serialized payload is lower because each
-XRCE fragment has protocol overhead. The effective limit must also fit the
-Agent's matching reliable-stream configuration. This adds approximately 2 KiB
-of output history compared with the default four-MTU setting.
-The change is isolated to the standard ESP32-C3 library build; the shared
-`colcon.meta`, classic ESP32, ESP32-S3, and `esp32c3_unbloated` profile are
-unchanged.
-
-Large `sensor_msgs/msg/LaserScan` messages must use **reliable QoS** (for example,
-`rclc_publisher_init_default`). Best-effort messages must fit in one 512-byte
-MTU; increasing reliable stream history does not enlarge best-effort messages.
-The `esp32c3_unbloated` profile intentionally remains at a 256-byte MTU and
-reduced history, so use the standard `esp32c3` target for large LiDAR scans.
-If the serialized scan exceeds 4,096 bytes, increase
-`RMW_UXRCE_STREAM_HISTORY_OUTPUT` to the next power of two and account for the
-additional static RAM (each extra history slot consumes another 512-byte buffer).
-
-Also allocate the message's variable-length sequences before publishing. In
-particular, `ranges`, `intensities`, and `header.frame_id` need valid backing
-storage, with `capacity` large enough for every item and `size` set to the
-number of populated items. The micro-ROS message structs do not automatically
-allocate those sequence buffers.
-
 The ESP32-C3 UDP writer is non-blocking and retries transient lwIP/Wi-Fi queue pressure
 (`EAGAIN`, `EWOULDBLOCK`, `ENOMEM`, and `ENOBUFS`) with bounded 1, 2, and 4 ms backoff.
 Interrupted system calls are retried immediately, with a separate retry limit. It

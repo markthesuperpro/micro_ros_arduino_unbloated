@@ -141,7 +141,11 @@ static inline void set_microros_wifi_transports(char * ssid, char * pass, char *
 	WiFi.persistent(false);
 	WiFi.mode(WIFI_STA);
 	WiFi.setAutoReconnect(true);
+	// Modem sleep is enabled by default to reduce average current draw.
+	// Disable it only when the power supply has enough headroom and lower RX latency is required.
+	#if defined(MICRO_ROS_ESP32C3_WIFI_DISABLE_MODEM_SLEEP) && MICRO_ROS_ESP32C3_WIFI_DISABLE_MODEM_SLEEP
 	WiFi.setSleep(false);
+	#endif
 	WiFi.begin(ssid, pass);
 #else
 	WiFi.begin(ssid, pass);

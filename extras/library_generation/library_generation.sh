@@ -283,26 +283,39 @@ if [[ " ${PLATFORMS[@]} " =~ " kakutef7-m7 " ]]; then
 fi
 
 ######## Build for ESP32-C3 (RISC-V) ########
-# Invoke with: library_generation.sh -p esp32c3
-# Use -p esp32c3_unbloated to use the bounded-memory Humble metadata profile.
-# Both targets write src/esp32c3/libmicroros.a; select only one per invocation.
-if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] && [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
-    echo "ERROR: Select either esp32c3 or esp32c3_unbloated, not both." >&2
-    exit 2
-fi
+# All C3 profiles write src/esp32c3/libmicroros.a; select exactly one.
+ESP32C3_SELECTED=""
+for selected_platform in "${PLATFORMS[@]}"; do
+    case "$selected_platform" in
+        esp32c3|esp32c3_unbloated|esp32c3_lidar)
+            if [[ -n "$ESP32C3_SELECTED" ]]; then
+                echo "ERROR: Select only one ESP32-C3 profile per invocation." >&2
+                exit 2
+            fi
+            ESP32C3_SELECTED="$selected_platform"
+            ;;
+    esac
+done
 
-if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
+if [[ -n "$ESP32C3_SELECTED" ]]; then
     rm -rf firmware/build
     ensure_esp32c3_toolchain || exit $?
 
-    ESP32C3_META=/project/extras/library_generation/colcon_esp32c3.meta
-    if [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
-        ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
-    fi
+    case "$ESP32C3_SELECTED" in
+        esp32c3)
+            ESP32C3_META=/project/extras/library_generation/colcon_esp32c3.meta
+            ;;
+        esp32c3_unbloated)
+            ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
+            ;;
+        esp32c3_lidar)
+            ESP32C3_META=/project/extras/library_generation/colcon_esp32c3_lidar.meta
+            ;;
+    esac
 
     # Humble rcutils/strcasecmp.c calls POSIX strcasecmp functions but
-    # includes <string.h> instead of <strings.h>. GCC 15 correctly rejects
-    # the undeclared functions. Patch only this generated dependency source.
+    # includes <string.h> instead of <strings.h>. GCC 15 rejects undeclared
+    # functions. Patch only this generated dependency source.
     RCUTILS_STRCASECMP_SOURCE=/uros_ws/firmware/mcu_ws/uros/rcutils/src/strcasecmp.c
     if [[ ! -f "$RCUTILS_STRCASECMP_SOURCE" ]]; then
         echo "ERROR: Expected Humble rcutils source not found: $RCUTILS_STRCASECMP_SOURCE" >&2
@@ -317,6 +330,21 @@ if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32
     fi
 
     ros2 run micro_ros_setup build_firmware.sh /project/extras/library_generation/esp32c3_toolchain.cmake "$ESP32C3_META" || exit $?
+
+    if [[ "$ESP32C3_SELECTED" == "esp32c3_lidar" ]]; then
+        grep -Eq '^[[:space:]]*#define UXR_CONFIG_CUSTOM_TRANSPORT_MTU[[:space:]]+1024$' firmware/build/include/uxr/client/config.h || {
+            echo "ERROR: LiDAR profile did not generate a 1024-byte custom transport MTU." >&2
+            exit 1
+        }
+        grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_INPUT[[:space:]]+2$' firmware/build/include/rmw_microxrcedds_c/config.h || {
+            echo "ERROR: LiDAR profile input stream history is not 2." >&2
+            exit 1
+        }
+        grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_OUTPUT[[:space:]]+8$' firmware/build/include/rmw_microxrcedds_c/config.h || {
+            echo "ERROR: LiDAR profile output stream history is not 8." >&2
+            exit 1
+        }
+    fi
 
     find firmware/build/include/ -name "*.c" -delete
     cp -R firmware/build/include/* /project/src/

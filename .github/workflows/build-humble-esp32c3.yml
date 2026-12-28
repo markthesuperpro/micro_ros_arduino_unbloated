@@ -19,6 +19,15 @@ jobs:
       - name: Check out Humble library
         uses: actions/checkout@v4
 
+      - name: Verify ESP32-C3 Wi-Fi transport does not override TX power
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -nE 'setTxPower|esp_wifi_set_max_tx_power|WIFI_POWER_' src/micro_ros_arduino.h src/wifi_transport.cpp; then
+            echo "ESP32-C3 transport must not override Wi-Fi TX power."
+            exit 1
+          fi
+
       - name: Download compiler matching Arduino ESP32 Core 3.x
         shell: bash
         run: |
@@ -67,6 +76,7 @@ jobs:
           cli_dir="$RUNNER_TEMP/arduino-cli"
           mkdir -p "$cli_dir"
           export PATH="$cli_dir:$PATH"
+          echo "$cli_dir" >> "$GITHUB_PATH"
           curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$cli_dir" sh -s 0.31.0
 
           arduino-cli config init --overwrite
@@ -97,6 +107,83 @@ jobs:
           test -s src/esp32c3/libmicroros.a
           mkdir -p dist/unbloated
           rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/unbloated/micro_ros_arduino/
+
+      - name: Build LiDAR-capable ESP32-C3 library
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -v "$C3_TOOLCHAIN_ROOT:/opt/riscv32-esp-elf:ro" \
+            -e MICROROS_LIBRARY_FOLDER=extras \
+            -e ESP32C3_TOOLCHAIN_PREFIX=/opt/riscv32-esp-elf/bin/riscv32-esp-elf- \
+            -e ESP32C3_MARCH=rv32imc_zicsr_zifencei \
+            microros/micro_ros_static_library_builder:humble -p esp32c3_lidar
+
+          test -s src/esp32c3/libmicroros.a
+          grep -Eq '^[[:space:]]*#define UXR_CONFIG_CUSTOM_TRANSPORT_MTU[[:space:]]+1024        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zip
+          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
+          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
+          (cd dist/lidar && zip -qr ../micro_ros_arduino-humble-esp32c3-lidar.zip micro_ros_arduino)
+          ls -lh dist/*.zip
+
+      - name: Upload Arduino libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro_ros_arduino-humble-esp32c3
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+ src/uxr/client/config.h
+          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_INPUT[[:space:]]+2        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zip
+          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
+          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
+          ls -lh dist/*.zip
+
+      - name: Upload Arduino libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro_ros_arduino-humble-esp32c3
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+ src/rmw_microxrcedds_c/config.h
+          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_OUTPUT[[:space:]]+8        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zip
+          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
+          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
+          ls -lh dist/*.zip
+
+      - name: Upload Arduino libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro_ros_arduino-humble-esp32c3
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+ src/rmw_microxrcedds_c/config.h
+          mkdir -p dist/lidar
+          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/lidar/micro_ros_arduino/
+
+      - name: Compile ESP32-C3 LiDAR-profile Wi-Fi example
+        shell: bash
+        run: |
+          set -euo pipefail
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c3 \
+            --libraries dist/lidar \
+            examples/micro-ros_publisher_wifi
 
       - name: Package Arduino IDE ZIP libraries
         shell: bash

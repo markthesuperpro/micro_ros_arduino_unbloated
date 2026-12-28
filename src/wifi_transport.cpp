@@ -157,7 +157,8 @@ extern "C"
 
     if (WiFi.status() != WL_CONNECTED)
     {
-      WiFi.reconnect();
+      // set_microros_wifi_transports() already called WiFi.begin().
+      // Do not restart an association that may still be progressing.
       const uint32_t start_time = millis();
 
       while (WiFi.status() != WL_CONNECTED &&
@@ -202,6 +203,10 @@ extern "C"
 
     if (!arduino_wifi_transport_ensure_socket(locator))
     {
+      if (errcode != NULL)
+      {
+        *errcode = (WiFi.status() == WL_CONNECTED) ? (uint8_t)EHOSTUNREACH : (uint8_t)ENETDOWN;
+      }
       return 0;
     }
 
@@ -283,6 +288,10 @@ extern "C"
 
     if (!arduino_wifi_transport_ensure_socket(locator))
     {
+      if (errcode != NULL)
+      {
+        *errcode = (WiFi.status() == WL_CONNECTED) ? (uint8_t)EHOSTUNREACH : (uint8_t)ENETDOWN;
+      }
       return 0;
     }
 

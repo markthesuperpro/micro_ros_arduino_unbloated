@@ -141,7 +141,6 @@ static inline void set_microros_wifi_transports(char * ssid, char * pass, char *
 	WiFi.persistent(false);
 	WiFi.mode(WIFI_STA);
 	WiFi.setAutoReconnect(true);
-	WiFi.setSleep(false);
 	WiFi.begin(ssid, pass);
 #else
 	WiFi.begin(ssid, pass);

@@ -131,91 +131,92 @@ improvement is claimed until measured.
 
 ## ESP32-C3 (RISC-V) builds for Humble
 
-The Humble branch includes opt-in `esp32c3` and `esp32c3_unbloated` library-generation
-targets. Both produce `src/esp32c3/libmicroros.a` using a RISC-V compiler rather than
-the Xtensa compiler used by the classic ESP32 targets.
+The Humble branch provides three opt-in ESP32-C3 library profiles. All use the
+dedicated RISC-V archive path `src/esp32c3/libmicroros.a`; the classic ESP32 and
+ESP32-S3 builds keep their existing Xtensa archives and metadata.
 
-The GitHub Actions workflow `.github/workflows/build-humble-esp32c3.yml` builds both
-profiles on GitHub-hosted runners and uploads complete Arduino library ZIPs as a workflow
-artifact. It uses Espressif GCC 15.2.0 (RV32IMC / ILP32 with `zicsr` and `zifencei`)
-to align with current Arduino ESP32 Core 3.x toolchains.
+| Profile | Custom UDP MTU | XRCE reliable history (input/output) | RMW history pool | Approx. reliable output buffer |
+|---|---:|---:|---:|---:|
+| `esp32c3` | 512 bytes | 4 / 8 | 4 | 4 KiB |
+| `esp32c3_unbloated` | 256 bytes | 4 / 4 (default) | 1 | 1 KiB |
+| `esp32c3_lidar` | 1024 bytes | 2 / 8 | 4 | 8 KiB |
 
-After the workflow finishes, download the `micro_ros_arduino-humble-esp32c3` artifact
-from the Actions run. It contains two ready-to-install ZIPs:
-- `micro_ros_arduino-humble-esp32c3-standard.zip`
-- `micro_ros_arduino-humble-esp32c3-unbloated.zip`
+The LiDAR profile uses approximately 8 KiB of reliable output storage and 2 KiB
+of reliable input storage (10 KiB combined), in addition to the rest of the
+middleware and application memory. It is opt-in: standard and unbloated profiles
+keep their existing settings.
 
-In Arduino IDE, use **Sketch → Include Library → Add .ZIP Library...** and select
-one of those ZIPs. Alternatively, extract the selected ZIP into your Arduino
-`libraries` folder. The C3 archive is stored at `src/esp32c3/libmicroros.a`.
+**Do not confuse the two history settings.** `RMW_UXRCE_STREAM_HISTORY_INPUT`
+and `RMW_UXRCE_STREAM_HISTORY_OUTPUT` control XRCE reliable-stream fragmentation
+buffers. `RMW_UXRCE_MAX_HISTORY` controls a separate RMW history pool; changing
+it does not enlarge the XRCE fragmentation buffer. Directional stream history
+values must both be set and must be powers of two.
 
-The default manual-builder fallback uses Espressif GCC 8.4.0. To select a separately
-installed compiler, set `ESP32C3_TOOLCHAIN_PREFIX`; for GCC 12 and newer also set
-`ESP32C3_MARCH=rv32imc_zicsr_zifencei`.
+### Large LiDAR messages and QoS
 
-### ESP32-C3 Wi-Fi / UDP agent connection
+Best-effort XRCE messages cannot be fragmented, so their serialized message must
+fit inside one transport MTU. Reliable XRCE streams can fragment and retransmit
+larger serialized messages across the configured history slots. For larger
+LiDAR scans, use `esp32c3_lidar` and a reliable publisher (for rclc, use
+`rclc_publisher_init_default()`, not `rclc_publisher_init_best_effort()`).
 
-The ESP32-C3 uses a dedicated lwIP UDP socket transport. It does not use the generic
-`WiFiUDP` buffer path. The socket binds to an automatically selected local UDP port
-and connects to the configured agent IPv4 address and port. This keeps one peer
-endpoint, avoids per-packet `WiFiUDP` receive-buffer allocations, and preserves one
-UDP datagram per transport read.
+The LiDAR profile has a 1024-byte transport MTU and eight reliable output history
+slots. Its raw output buffer budget is approximately 8 KiB; usable serialized
+payload is lower because XRCE headers and fragment subheaders consume space.
+The input buffer has two history slots (2 KiB). If a serialized scan exceeds
+the effective output capacity, reduce the published fields/point count or
+create a larger profile only after measuring free heap.
 
-Start the Agent on the host computer:
+Build the standard profile with `-p esp32c3`, the unbloated profile with
+`-p esp32c3_unbloated`, or the LiDAR profile with:
 
 ```bash
-ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888 -v6
+docker run --rm -v "$(pwd):/project" \
+  -e MICROROS_LIBRARY_FOLDER=extras \
+  microros/micro_ros_static_library_builder:humble -p esp32c3_lidar
 ```
 
-Pass the host computer's LAN IPv4 address and the same port to
-`set_microros_wifi_transports(ssid, password, host_ip, 8888)`. Do not use
-`127.0.0.1` or `localhost`; those addresses refer to the ESP32-C3 itself.
-Allow inbound UDP on port 8888 in the host firewall. The board and host must be
-able to communicate directly over the LAN; guest-network or wireless-client
-isolation, VLAN rules, and firewall policies can block this traffic. Router
-port-forwarding is not required for devices on the same LAN.
+The C3 GitHub Actions workflow builds all three archives, validates the
+generated LiDAR headers, compiles the Wi-Fi example against the LiDAR archive,
+and packages each profile as a separate Arduino IDE ZIP.
 
-On ESP32-C3, Wi-Fi startup is asynchronous and the transport open callback waits
-for a bounded interval (15 seconds by default). If the link drops, the socket is
-closed and created again after Wi-Fi reconnects. Override the timeout at compile
-time with `MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS`.
+The default manual-builder fallback uses Espressif GCC 8.4.0. To select a
+separately installed compiler, set `ESP32C3_TOOLCHAIN_PREFIX`; for GCC 12 and
+newer also set `ESP32C3_MARCH=rv32imc_zicsr_zifencei`.
 
-### Large LiDAR messages
+### ESP32-C3 Wi-Fi / UDP Agent connection
 
-The standard `esp32c3` target uses a separate `colcon_esp32c3.meta` profile. It
-keeps the custom XRCE transport MTU at 512 bytes and sets
-`RMW_UXRCE_STREAM_HISTORY_OUTPUT=8`. That gives the reliable output stream a
-4,096-byte raw buffer budget; usable serialized payload is lower because each
-XRCE fragment has protocol overhead. The effective limit must also fit the
-Agent's matching reliable-stream configuration. This adds approximately 2 KiB
-of output history compared with the default four-MTU setting.
-The change is isolated to the standard ESP32-C3 library build; the shared
-`colcon.meta`, classic ESP32, ESP32-S3, and `esp32c3_unbloated` profile are
-unchanged.
+The ESP32-C3 uses a connected lwIP UDP socket rather than the generic
+`WiFiUDP` wrapper. The socket uses an automatically selected local UDP port
+and filters replies to the configured Agent IPv4 address and port. It detects
+DHCP address or Agent endpoint changes and recreates the socket. The receive
+callback uses `recvmsg()` and rejects truncated datagrams rather than passing
+partial XRCE packets to the decoder.
 
-Large `sensor_msgs/msg/LaserScan` messages must use **reliable QoS** (for example,
-`rclc_publisher_init_default`). Best-effort messages must fit in one 512-byte
-MTU; increasing reliable stream history does not enlarge best-effort messages.
-The `esp32c3_unbloated` profile intentionally remains at a 256-byte MTU and
-reduced history, so use the standard `esp32c3` target for large LiDAR scans.
-If the serialized scan exceeds 4,096 bytes, increase
-`RMW_UXRCE_STREAM_HISTORY_OUTPUT` to the next power of two and account for the
-additional static RAM (each extra history slot consumes another 512-byte buffer).
+Use the host computer's LAN IPv4 address with the same UDP port configured for
+the Agent in `set_microros_wifi_transports(ssid, password, host_ip, agent_port)`.
+Do not use `127.0.0.1` or `localhost`; those refer to the ESP32-C3 itself.
+Allow inbound UDP on the Agent port in the host firewall. Guest Wi-Fi/client
+isolation, VLAN rules, and firewall policies can block traffic even when both
+devices are connected to Wi-Fi.
 
-Also allocate the message's variable-length sequences before publishing. In
-particular, `ranges`, `intensities`, and `header.frame_id` need valid backing
-storage, with `capacity` large enough for every item and `size` set to the
-number of populated items. The micro-ROS message structs do not automatically
-allocate those sequence buffers.
+Wi-Fi startup remains asynchronous. The transport waits up to 15 seconds by
+default for the station association started by `WiFi.begin()`; it does not
+force another disconnect/reconnect during initial association. After link loss,
+Arduino auto-reconnect is enabled and the UDP socket is recreated after the
+station obtains a valid IP.
 
-The Wi-Fi transport retries temporary UDP queue-pressure errors for up to three
-send attempts, with at most two 1 ms yields per datagram. This is deliberately
-bounded: it handles short-lived lwIP/Wi-Fi TX-buffer pressure without creating a
-background task, heap queue, or unbounded executor stall. A successful local
-`send()` only means lwIP accepted the datagram; it does not prove that the Agent
-received it. RF coverage, access-point isolation, channel interference, power
-supply stability, and host firewall rules still need to be checked on hardware.
-No transmit-power setting is changed by this library.
+UDP writes preserve whole-datagram semantics and retry transient lwIP TX queue
+pressure for up to three attempts (at most two 1 ms yields). This adds no heap
+packet queue, duplicate packet buffer, task, or dependency. Persistent queue
+exhaustion is returned as a transport failure rather than reported as success.
+
+The library deliberately does not set Wi-Fi TX power and does not force modem
+sleep off. Arduino/ESP-IDF radio-power and modem-sleep defaults remain in
+control. A successful local `send()` means lwIP accepted a datagram, not that
+the Agent received it. If data still drops, inspect RSSI, AP channel/interference,
+client isolation, host firewall, receiver processing rate, free heap, and the
+3.3 V supply during sustained transmission.
 
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino

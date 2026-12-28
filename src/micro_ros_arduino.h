@@ -99,7 +99,9 @@ static inline void set_microros_native_ethernet_udp_transports(byte mac[], IPAdd
 
 #if defined(ESP32) || defined(TARGET_PORTENTA_H7_M7) || defined(ARDUINO_GIGA) || defined(ARDUINO_OPTA)
 #include <WiFi.h>
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <WiFiUdp.h>
+#endif
 #elif defined(ARDUINO_NANO_RP2040_CONNECT)
 #include <SPI.h>
 #include <WiFiNINA.h>
@@ -125,15 +127,30 @@ struct micro_ros_agent_locator {
 
 static inline void set_microros_wifi_transports(char * ssid, char * pass, char * agent_ip, uint32_t agent_port){
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+	// Keep setup non-blocking and avoid persisting credentials to flash.
+	WiFi.persistent(false);
+	WiFi.mode(WIFI_STA);
+	WiFi.setAutoReconnect(true);
+	WiFi.setSleep(false);
+	WiFi.begin(ssid, pass);
+#else
 	WiFi.begin(ssid, pass);
 
     while (WiFi.status() != WL_CONNECTED) {
       delay(500);
     }
+#endif
 
 	static struct micro_ros_agent_locator locator;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+	locator.address = IPAddress(0, 0, 0, 0);
+	const bool agent_ip_valid = (agent_ip != NULL) && locator.address.fromString(agent_ip);
+	locator.port = (agent_ip_valid && agent_port > 0 && agent_port <= 65535U) ? (int)agent_port : 0;
+#else
 	locator.address.fromString(agent_ip);
 	locator.port = agent_port;
+#endif
 
 	rmw_uros_set_custom_transport(
 		false,

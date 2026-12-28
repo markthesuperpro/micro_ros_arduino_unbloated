@@ -1,10 +1,11 @@
 #if defined(ESP32) || defined(TARGET_PORTENTA_H7_M7) || defined(ARDUINO_GIGA) || defined(ARDUINO_NANO_RP2040_CONNECT) || defined(ARDUINO_WIO_TERMINAL) || defined(BOARD_WITH_ESP_AT) || defined(ARDUINO_UNOR4_WIFI) || defined(ARDUINO_OPTA)
 #include <Arduino.h>
 
-
 #if defined(ESP32) || defined(TARGET_PORTENTA_H7_M7) || defined(ARDUINO_GIGA) || defined(ARDUINO_OPTA)
 #include <WiFi.h>
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <WiFiUdp.h>
+#endif
 #elif defined(ARDUINO_NANO_RP2040_CONNECT)
 #include <SPI.h>
 #include <WiFiNINA.h>
@@ -19,8 +20,267 @@
 
 #include <micro_ros_arduino.h>
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#include <errno.h>
+#include <lwip/inet.h>
+#include <lwip/sockets.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#ifndef MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS
+#define MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS 15000U
+#endif
+#endif
+
 extern "C"
 {
+
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+
+  // Use one connected UDP socket. The OS selects an ephemeral local port,
+  // and connect() filters received datagrams to the configured agent.
+  static int udp_socket = -1;
+
+  static void arduino_wifi_transport_socket_close()
+  {
+    if (udp_socket >= 0)
+    {
+      close(udp_socket);
+      udp_socket = -1;
+    }
+  }
+
+  static bool arduino_wifi_transport_valid_locator(const struct micro_ros_agent_locator * locator)
+  {
+    if (locator == NULL || locator->port <= 0 || locator->port > 65535)
+    {
+      return false;
+    }
+
+    const uint8_t first_octet = locator->address[0];
+    return first_octet != 0 && first_octet != 127 && first_octet < 224;
+  }
+
+  static bool arduino_wifi_transport_ensure_socket(const struct micro_ros_agent_locator * locator)
+  {
+    if (!arduino_wifi_transport_valid_locator(locator))
+    {
+      arduino_wifi_transport_socket_close();
+      return false;
+    }
+
+    if (WiFi.status() != WL_CONNECTED)
+    {
+      arduino_wifi_transport_socket_close();
+      return false;
+    }
+
+    if (udp_socket >= 0)
+    {
+      return true;
+    }
+
+    const int socket_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (socket_fd < 0)
+    {
+      return false;
+    }
+
+    struct sockaddr_in agent = {};
+    agent.sin_family = AF_INET;
+    agent.sin_port = htons((uint16_t)locator->port);
+    agent.sin_addr.s_addr = (uint32_t)locator->address;
+
+    if (connect(socket_fd, (struct sockaddr *)&agent, sizeof(agent)) < 0)
+    {
+      close(socket_fd);
+      return false;
+    }
+
+    udp_socket = socket_fd;
+    return true;
+  }
+
+  bool arduino_wifi_transport_open(struct uxrCustomTransport * transport)
+  {
+    const struct micro_ros_agent_locator * locator =
+        (const struct micro_ros_agent_locator *)transport->args;
+
+    if (!arduino_wifi_transport_valid_locator(locator))
+    {
+      return false;
+    }
+
+    if (WiFi.status() != WL_CONNECTED)
+    {
+      WiFi.reconnect();
+      const uint32_t start_time = millis();
+
+      while (WiFi.status() != WL_CONNECTED &&
+             (uint32_t)(millis() - start_time) < MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS)
+      {
+        delay(10);
+      }
+    }
+
+    return arduino_wifi_transport_ensure_socket(locator);
+  }
+
+  bool arduino_wifi_transport_close(struct uxrCustomTransport * transport)
+  {
+    (void)transport;
+    arduino_wifi_transport_socket_close();
+    return true;
+  }
+
+  size_t arduino_wifi_transport_write(
+      struct uxrCustomTransport * transport,
+      const uint8_t * buf,
+      size_t len,
+      uint8_t * errcode)
+  {
+    if (errcode != NULL)
+    {
+      *errcode = 0;
+    }
+
+    const struct micro_ros_agent_locator * locator =
+        (const struct micro_ros_agent_locator *)transport->args;
+
+    if (len == 0 || !arduino_wifi_transport_ensure_socket(locator))
+    {
+      return 0;
+    }
+
+    const ssize_t sent = send(udp_socket, buf, len, 0);
+    if (sent < 0)
+    {
+      const int error = errno;
+      if (errcode != NULL)
+      {
+        *errcode = (uint8_t)error;
+      }
+
+      if (error != EAGAIN && error != EWOULDBLOCK && error != EINTR)
+      {
+        arduino_wifi_transport_socket_close();
+      }
+      return 0;
+    }
+
+    return (size_t)sent;
+  }
+
+  size_t arduino_wifi_transport_read(
+      struct uxrCustomTransport * transport,
+      uint8_t * buf,
+      size_t len,
+      int timeout,
+      uint8_t * errcode)
+  {
+    if (errcode != NULL)
+    {
+      *errcode = 0;
+    }
+
+    const struct micro_ros_agent_locator * locator =
+        (const struct micro_ros_agent_locator *)transport->args;
+
+    if (len == 0 || !arduino_wifi_transport_ensure_socket(locator))
+    {
+      return 0;
+    }
+
+    const uint32_t start_time = millis();
+    bool first_check = true;
+
+    for (;;)
+    {
+      if (WiFi.status() != WL_CONNECTED)
+      {
+        arduino_wifi_transport_socket_close();
+        if (errcode != NULL)
+        {
+          *errcode = (uint8_t)ENETDOWN;
+        }
+        return 0;
+      }
+
+      uint32_t wait_ms = 100U;
+      if (timeout >= 0)
+      {
+        const uint32_t elapsed = (uint32_t)(millis() - start_time);
+        if (elapsed >= (uint32_t)timeout && !first_check)
+        {
+          return 0;
+        }
+
+        const uint32_t remaining = elapsed < (uint32_t)timeout
+            ? (uint32_t)timeout - elapsed
+            : 0U;
+        if (remaining < wait_ms)
+        {
+          wait_ms = remaining;
+        }
+      }
+
+      fd_set read_set;
+      FD_ZERO(&read_set);
+      FD_SET(udp_socket, &read_set);
+
+      struct timeval wait_time;
+      wait_time.tv_sec = wait_ms / 1000U;
+      wait_time.tv_usec = (wait_ms % 1000U) * 1000U;
+
+      const int ready = select(udp_socket + 1, &read_set, NULL, NULL, &wait_time);
+      first_check = false;
+
+      if (ready > 0)
+      {
+        const ssize_t received = recv(udp_socket, buf, len, 0);
+        if (received >= 0)
+        {
+          return (size_t)received;
+        }
+
+        const int error = errno;
+        if (error == EAGAIN || error == EWOULDBLOCK || error == EINTR)
+        {
+          continue;
+        }
+
+        if (errcode != NULL)
+        {
+          *errcode = (uint8_t)error;
+        }
+        arduino_wifi_transport_socket_close();
+        return 0;
+      }
+
+      if (ready < 0)
+      {
+        const int error = errno;
+        if (error == EINTR)
+        {
+          continue;
+        }
+
+        if (errcode != NULL)
+        {
+          *errcode = (uint8_t)error;
+        }
+        arduino_wifi_transport_socket_close();
+        return 0;
+      }
+
+      if (timeout >= 0 && (uint32_t)(millis() - start_time) >= (uint32_t)timeout)
+      {
+        return 0;
+      }
+    }
+  }
+
+#else
 
   static WiFiUDP udp_client;
 
@@ -64,7 +324,8 @@ extern "C"
 
     return (readed < 0) ? 0 : readed;
   }
+
+#endif
 }
 
 #endif
-

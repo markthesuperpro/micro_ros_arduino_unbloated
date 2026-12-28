@@ -139,6 +139,20 @@ do not combine it with `esp32` in the same invocation because both targets write
 
 The profile is based on LibUDPard's fixed-pool, bounded-memory, and scatter/gather design principles and Libcanard's separate memory-resource and lazy-allocation principles. It reuses micro-ROS's existing configuration mechanisms rather than adding new runtime dependencies.
 
+## ESP32-C3 Wi-Fi/UDP connection
+
+The ESP32-C3 target uses a dedicated lwIP UDP-socket transport. It sends and receives one datagram per callback, uses an ephemeral local UDP port, filters incoming packets to the configured agent endpoint, and avoids the per-packet receive-buffer allocations and receive-buffer discard behavior of the Arduino `WiFiUDP` path. This implementation is selected only when `CONFIG_IDF_TARGET_ESP32C3` is defined; the existing transport remains in use on all other boards.
+
+On the ESP32-C3, `set_microros_wifi_transports()` starts station mode without waiting forever for an access point. The transport open callback waits up to 15 seconds for Wi-Fi, and the socket is recreated after a Wi-Fi disconnect/reconnect. The default timeout can be changed at compile time with `MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS`.
+
+Start the agent on the host computer:
+
+```bash
+ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888 -v6
+```
+
+Pass the host computer's **LAN IPv4 address** (for example, `192.168.1.57`) and the same UDP port to `set_microros_wifi_transports(ssid, password, host_ip, 8888)`. Do not use `127.0.0.1` or `localhost`: those addresses refer to the ESP32-C3 itself. The host firewall must allow inbound UDP on the agent port, and the ESP32-C3 and host must be able to communicate on the same LAN. Guest Wi-Fi, client/AP isolation, VLAN rules, or a host firewall can block device-to-host traffic even when both devices show that they are connected to Wi-Fi. No router port-forwarding is needed for devices on the same LAN.
+
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino
 

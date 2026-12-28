@@ -130,24 +130,58 @@ if [[ ! -d firmware/mcu_ws || ! -d firmware/dev_ws ]]; then
 fi
 
 ######## Adding extra packages ########
-pushd firmware/mcu_ws > /dev/null
+if ! pushd firmware/mcu_ws > /dev/null; then
+    echo "ERROR: firmware/mcu_ws is missing after successful workspace creation." >&2
+    exit 1
+fi
 
     # Workaround: Copy just tf2_msgs
-    git clone -b humble https://github.com/ros2/geometry2
-    cp -R geometry2/tf2_msgs ros2/tf2_msgs
+    if ! git clone -b humble https://github.com/ros2/geometry2; then
+        echo "ERROR: Could not clone ros2/geometry2 (required for tf2_msgs)." >&2
+        exit 1
+    fi
+    if [[ ! -d geometry2/tf2_msgs || ! -d ros2 ]]; then
+        echo "ERROR: geometry2/tf2_msgs or the generated ROS 2 source directory is missing." >&2
+        exit 1
+    fi
+    if ! cp -R geometry2/tf2_msgs ros2/tf2_msgs; then
+        echo "ERROR: Could not copy tf2_msgs into the generated firmware workspace." >&2
+        exit 1
+    fi
     rm -rf geometry2
 
-    # Import user defined packages
-    mkdir extra_packages
-    pushd extra_packages > /dev/null
-        cp -R /project/extras/library_generation/extra_packages/* .
-        vcs import --input extra_packages.repos
-    popd > /dev/null
+    # Import user-defined packages. Use mkdir -p so re-running the generator
+    # does not fail solely because the directory already exists.
+    mkdir -p extra_packages
+    if ! pushd extra_packages > /dev/null; then
+        echo "ERROR: Could not enter firmware/mcu_ws/extra_packages." >&2
+        exit 1
+    fi
+        if [[ ! -f /project/extras/library_generation/extra_packages/extra_packages.repos ]]; then
+            echo "ERROR: extra_packages.repos is missing from the library-generation inputs." >&2
+            exit 1
+        fi
+        if ! cp -R /project/extras/library_generation/extra_packages/* .; then
+            echo "ERROR: Could not copy the configured extra packages." >&2
+            exit 1
+        fi
+        if ! vcs import --input extra_packages.repos; then
+            echo "ERROR: vcs could not import the configured extra packages." >&2
+            exit 1
+        fi
+    if ! popd > /dev/null; then
+        echo "ERROR: Could not return from firmware/mcu_ws/extra_packages." >&2
+        exit 1
+    fi
 
-popd > /dev/null
+if ! popd > /dev/null; then
+    echo "ERROR: Could not return from firmware/mcu_ws." >&2
+    exit 1
+fi
 
 ######## Clean and source ########
-find /project/src/ ! -name micro_ros_arduino.h ! -name *.c ! -name *.cpp ! -name *.c.in -delete
+# Do not pass /project/src itself to find -delete. Only remove its contents.
+find /project/src/ -mindepth 1 ! -name micro_ros_arduino.h ! -name '*.c' ! -name '*.cpp' ! -name '*.c.in' -delete
 
 ######## ESP32-C3 RISC-V toolchain bootstrap ########
 # ESP32-C3 is RISC-V; never use the Xtensa compiler used by esp32/esp32s3.

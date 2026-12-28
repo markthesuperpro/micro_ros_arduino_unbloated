@@ -331,9 +331,29 @@ extern "C"
 
       if (ready > 0)
       {
-        const ssize_t received = recv(udp_socket, buf, len, 0);
+        // recvmsg() exposes the original datagram length and sets MSG_TRUNC
+        // when the XRCE packet does not fit in the caller-provided buffer.
+        // Never pass a truncated packet to the Micro XRCE-DDS decoder.
+        struct iovec receive_vector = {};
+        receive_vector.iov_base = buf;
+        receive_vector.iov_len = len;
+
+        struct msghdr receive_message = {};
+        receive_message.msg_iov = &receive_vector;
+        receive_message.msg_iovlen = 1;
+
+        const ssize_t received = recvmsg(udp_socket, &receive_message, 0);
         if (received >= 0)
         {
+          if ((size_t)received > len || (receive_message.msg_flags & MSG_TRUNC) != 0)
+          {
+            if (errcode != NULL)
+            {
+              *errcode = (uint8_t)EMSGSIZE;
+            }
+            return 0;
+          }
+
           return (size_t)received;
         }
 

@@ -57,7 +57,8 @@ jobs:
             cat checkout/extras/patching_boards/platform_arduinocore_sam.txt > /github/home/.arduino15/packages/arduino/hardware/sam/1.6.12/platform.txt
             #
             # BUILDING EXAPLE FOR EACH PLATFORM
-            arduino-cli core update-index
+            # All board package indexes were downloaded explicitly above.
+            # Avoid a second refresh here: the OpenCR index endpoint has intermittent 503s.
             arduino-cli lib update-index
             arduino-cli lib install WiFiNINA
             arduino-cli lib install "STM32duino X-NUCLEO-IKS01A3"

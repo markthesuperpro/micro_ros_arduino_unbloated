@@ -157,7 +157,8 @@ extern "C"
 
     if (WiFi.status() != WL_CONNECTED)
     {
-      WiFi.reconnect();
+      // set_microros_wifi_transports() already called WiFi.begin().
+      // Do not reset an association that may still be progressing.
       const uint32_t start_time = millis();
 
       while (WiFi.status() != WL_CONNECTED &&
@@ -202,14 +203,21 @@ extern "C"
 
     if (!arduino_wifi_transport_ensure_socket(locator))
     {
+      if (errcode != NULL)
+      {
+        *errcode = (WiFi.status() == WL_CONNECTED) ? (uint8_t)EHOSTUNREACH : (uint8_t)ENETDOWN;
+      }
       return 0;
     }
 
     // UDP datagrams are atomic: a short write is a failed datagram, not a
-    // partially successful XRCE packet. lwIP can report ENOMEM/ENOBUFS while
-    // Wi-Fi TX buffers drain, so retry transient pressure with a bounded delay.
-    // Three attempts cap added waiting at 2 ms per XRCE datagram.
-    for (uint8_t attempt = 0; attempt < 3; ++attempt)
+    // partially successful XRCE packet. Retry bounded lwIP queue pressure
+    // without allocating or copying a second application-side packet buffer.
+    uint8_t backpressure_retries = 0;
+    uint8_t interrupt_retries = 0;
+    uint8_t backoff_ms = 1;
+
+    for (;;)
     {
       const ssize_t sent = send(udp_socket, buf, len, 0);
       if (sent == (ssize_t)len)
@@ -227,16 +235,25 @@ extern "C"
       }
 
       const int error = errno;
-      const bool temporary_error =
+      const bool backpressure_error =
           error == EAGAIN || error == EWOULDBLOCK ||
-          error == EINTR || error == ENOMEM || error == ENOBUFS;
+          error == ENOMEM || error == ENOBUFS;
 
-      if (temporary_error && attempt < 2)
+      // An interrupted syscall is not queue pressure; retry it immediately,
+      // but cap repeated interruptions to prevent a spin loop.
+      if (error == EINTR && interrupt_retries < 3)
       {
-        if (error != EINTR)
-        {
-          delay(1);
-        }
+        ++interrupt_retries;
+        continue;
+      }
+
+      // Retry transient Wi-Fi/lwIP TX-buffer exhaustion with 1, 2, then 4 ms
+      // backoff (7 ms maximum). Do not add a heap queue or block indefinitely.
+      if (backpressure_error && backpressure_retries < 3)
+      {
+        delay(backoff_ms);
+        backoff_ms <<= 1;
+        ++backpressure_retries;
         continue;
       }
 
@@ -245,9 +262,9 @@ extern "C"
         *errcode = (uint8_t)error;
       }
 
-      // EMSGSIZE describes this datagram, not a broken socket. Transient
-      // queue errors are also recoverable; close only on socket/link errors.
-      if (!temporary_error && error != EMSGSIZE)
+      // EMSGSIZE describes this datagram, not a broken socket. Keep the
+      // socket for transient pressure and size failures; close on hard errors.
+      if (!backpressure_error && error != EINTR && error != EMSGSIZE)
       {
         arduino_wifi_transport_socket_close();
       }
@@ -283,6 +300,10 @@ extern "C"
 
     if (!arduino_wifi_transport_ensure_socket(locator))
     {
+      if (errcode != NULL)
+      {
+        *errcode = (WiFi.status() == WL_CONNECTED) ? (uint8_t)EHOSTUNREACH : (uint8_t)ENETDOWN;
+      }
       return 0;
     }
 

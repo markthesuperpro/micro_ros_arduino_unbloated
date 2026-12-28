@@ -295,7 +295,7 @@ if [[ " ${PLATFORMS[@]} " =~ " esp32c3 " ]] || [[ " ${PLATFORMS[@]} " =~ " esp32
     rm -rf firmware/build
     ensure_esp32c3_toolchain || exit $?
 
-    ESP32C3_META=/project/extras/library_generation/colcon.meta
+    ESP32C3_META=/project/extras/library_generation/colcon_esp32c3.meta
     if [[ " ${PLATFORMS[@]} " =~ " esp32c3_unbloated " ]]; then
         ESP32C3_META=/project/extras/library_generation/colcon_esp32_unbloated.meta
     fi

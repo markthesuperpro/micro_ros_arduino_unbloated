@@ -131,22 +131,23 @@ improvement is claimed until measured.
 
 ## ESP32-C3 (RISC-V) builds for Humble
 
-The Humble branch includes opt-in `esp32c3` and `esp32c3_unbloated` library-generation
-targets. Both produce `src/esp32c3/libmicroros.a` using a RISC-V compiler rather than
-the Xtensa compiler used by the classic ESP32 targets.
+The Humble branch includes opt-in `esp32c3`, `esp32c3_unbloated`, and
+`esp32c3_lidar` library-generation targets. All produce `src/esp32c3/libmicroros.a`
+using a RISC-V compiler rather than the Xtensa compiler used by classic ESP32 targets.
 
-The GitHub Actions workflow `.github/workflows/build-humble-esp32c3.yml` builds both
-profiles on GitHub-hosted runners and uploads complete Arduino library ZIPs as a workflow
-artifact. It uses Espressif GCC 15.2.0 (RV32IMC / ILP32 with `zicsr` and `zifencei`)
+The GitHub Actions workflow `.github/workflows/build-humble-esp32c3.yml` builds all
+three profiles on GitHub-hosted runners and uploads complete Arduino library ZIPs as a
+workflow artifact. It uses Espressif GCC 15.2.0 (RV32IMC / ILP32 with `zicsr` and `zifencei`)
 to align with current Arduino ESP32 Core 3.x toolchains.
 
 After the workflow finishes, download the `micro_ros_arduino-humble-esp32c3` artifact
-from the Actions run. It contains two ready-to-install ZIPs:
+from the Actions run. It contains three ready-to-install ZIPs:
 - `micro_ros_arduino-humble-esp32c3-standard.zip`
 - `micro_ros_arduino-humble-esp32c3-unbloated.zip`
+- `micro_ros_arduino-humble-esp32c3-lidar.zip`
 
 In Arduino IDE, use **Sketch → Include Library → Add .ZIP Library...** and select
-one of those ZIPs. Alternatively, extract the selected ZIP into your Arduino
+the ZIP matching your application. Alternatively, extract the selected ZIP into your Arduino
 `libraries` folder. The C3 archive is stored at `src/esp32c3/libmicroros.a`.
 
 The default manual-builder fallback uses Espressif GCC 8.4.0. To select a separately
@@ -182,6 +183,38 @@ time with `MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS`.
 
 ### Large LiDAR messages
 
+The dedicated `esp32c3_lidar` profile uses a **1024-byte custom XRCE MTU**, an
+input reliable-stream history of 2, and an output reliable-stream history of 8.
+This provides approximately 8 KiB of raw reliable output history and 2 KiB of
+raw reliable input history. The usable serialized message capacity is lower
+because each XRCE fragment carries protocol overhead. These buffers are
+additional to the rest of the middleware and application; check free heap and
+stack headroom on the actual board before increasing the history further.
+
+| Profile | Custom XRCE MTU | Reliable history (input/output) | Raw reliable output buffer |
+|---|---:|---:|---:|
+| `esp32c3` | 512 bytes | 4 / 8 | about 4 KiB |
+| `esp32c3_unbloated` | 256 bytes | 4 / 4 | about 1 KiB |
+| `esp32c3_lidar` | 1024 bytes | 2 / 8 | about 8 KiB |
+
+Use `-p esp32c3_lidar` when building the dedicated LiDAR library. The build
+script checks the generated MTU and both history macros so a misconfigured
+profile fails the build instead of silently producing a smaller archive. The
+standard and unbloated profiles retain their existing settings; the shared
+`colcon.meta`, classic ESP32, ESP32-S3, and non-C3 transports are not changed.
+
+Large `sensor_msgs/msg/LaserScan` publications must use **reliable QoS** (for
+example, `rclc_publisher_init_default()`). Best-effort messages cannot be
+fragmented by the XRCE best-effort stream and must fit within one MTU. The
+`esp32c3_lidar` profile increases the reliable output budget, but messages
+larger than its usable capacity still need a larger history and more static RAM.
+
+Allocate all variable-length LaserScan sequences before publishing. In
+particular, `ranges`, `intensities`, and `header.frame_id` need valid backing
+storage, with `capacity` large enough for every item and `size` set to the
+number of populated items. The micro-ROS message structs do not allocate these
+sequence buffers automatically.
+
 The standard `esp32c3` target uses a separate `colcon_esp32c3.meta` profile. It
 keeps the custom XRCE transport MTU at 512 bytes and sets
 `RMW_UXRCE_STREAM_HISTORY_OUTPUT=8`. That gives the reliable output stream a
@@ -208,14 +241,18 @@ storage, with `capacity` large enough for every item and `size` set to the
 number of populated items. The micro-ROS message structs do not automatically
 allocate those sequence buffers.
 
-The Wi-Fi transport retries temporary UDP queue-pressure errors for up to three
-send attempts, with at most two 1 ms yields per datagram. This is deliberately
-bounded: it handles short-lived lwIP/Wi-Fi TX-buffer pressure without creating a
-background task, heap queue, or unbounded executor stall. A successful local
+The ESP32-C3 UDP writer is non-blocking and retries transient lwIP/Wi-Fi queue pressure
+(`EAGAIN`, `EWOULDBLOCK`, `ENOMEM`, and `ENOBUFS`) with bounded 1, 2, and 4 ms backoff.
+Interrupted system calls are retried immediately, with a separate retry limit. It
+preserves whole-datagram semantics, rejects short writes, reports socket/link errors,
+and does not add a packet queue, heap buffer, task, or dependency. A successful local
 `send()` only means lwIP accepted the datagram; it does not prove that the Agent
-received it. RF coverage, access-point isolation, channel interference, power
-supply stability, and host firewall rules still need to be checked on hardware.
-No transmit-power setting is changed by this library.
+received it. The transport never changes the Wi-Fi TX-power setting.
+
+By default, the C3 uses the Arduino core's modem-sleep policy to reduce average current.
+Define `MICRO_ROS_ESP32C3_WIFI_DISABLE_MODEM_SLEEP=1` to disable modem sleep for lower
+receive latency when the 3.3 V supply has sufficient headroom. Disabling modem sleep
+increases power consumption and is not a substitute for a stable supply.
 
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino

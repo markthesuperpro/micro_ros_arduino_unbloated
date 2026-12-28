@@ -155,17 +155,20 @@ extern "C"
       return false;
     }
 
-    if (WiFi.status() != WL_CONNECTED)
+    // WL_CONNECTED confirms association; DHCP may still be assigning an IP.
+    // Wait for both conditions without restarting an association already in progress.
+    const uint32_t start_time = millis();
+    while ((WiFi.status() != WL_CONNECTED ||
+            WiFi.localIP() == IPAddress(0, 0, 0, 0)) &&
+           (uint32_t)(millis() - start_time) < MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS)
     {
-      // set_microros_wifi_transports() already called WiFi.begin().
-      // Do not reset an association that may still be progressing.
-      const uint32_t start_time = millis();
+      delay(10);
+    }
 
-      while (WiFi.status() != WL_CONNECTED &&
-             (uint32_t)(millis() - start_time) < MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS)
-      {
-        delay(10);
-      }
+    if (WiFi.status() != WL_CONNECTED ||
+        WiFi.localIP() == IPAddress(0, 0, 0, 0))
+    {
+      return false;
     }
 
     return arduino_wifi_transport_ensure_socket(locator);

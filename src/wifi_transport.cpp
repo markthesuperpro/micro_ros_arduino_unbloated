@@ -22,6 +22,7 @@
 
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <errno.h>
+#include <fcntl.h>
 #include <lwip/inet.h>
 #include <lwip/sockets.h>
 #include <sys/time.h>
@@ -112,6 +113,15 @@ extern "C"
       return false;
     }
 
+    // Keep writes non-blocking so a full lwIP/Wi-Fi TX queue cannot stall the
+    // micro-ROS executor. Reads are still waited for with select() below.
+    const int socket_flags = fcntl(socket_fd, F_GETFL, 0);
+    if (socket_flags < 0 || fcntl(socket_fd, F_SETFL, socket_flags | O_NONBLOCK) < 0)
+    {
+      close(socket_fd);
+      return false;
+    }
+
     struct sockaddr_in agent = {};
     agent.sin_family = AF_INET;
     agent.sin_port = htons((uint16_t)locator->port);
@@ -132,6 +142,11 @@ extern "C"
 
   bool arduino_wifi_transport_open(struct uxrCustomTransport * transport)
   {
+    if (transport == NULL)
+    {
+      return false;
+    }
+
     const struct micro_ros_agent_locator * locator =
         (const struct micro_ros_agent_locator *)transport->args;
 
@@ -173,42 +188,72 @@ extern "C"
       *errcode = 0;
     }
 
+    if (transport == NULL || transport->args == NULL || buf == NULL || len == 0)
+    {
+      if (errcode != NULL)
+      {
+        *errcode = (uint8_t)EINVAL;
+      }
+      return 0;
+    }
+
     const struct micro_ros_agent_locator * locator =
         (const struct micro_ros_agent_locator *)transport->args;
 
-    if (len == 0 || !arduino_wifi_transport_ensure_socket(locator))
+    if (!arduino_wifi_transport_ensure_socket(locator))
     {
       return 0;
     }
 
-    ssize_t sent = send(udp_socket, buf, len, 0);
-
-    // lwIP may temporarily return ENOMEM when Wi-Fi TX buffers are busy.
-    // Retry once after a very short yield; do not tear down a healthy socket.
-    if (sent < 0 && (errno == ENOMEM || errno == ENOBUFS))
+    // UDP datagrams are atomic: a short write is a failed datagram, not a
+    // partially successful XRCE packet. Retry only temporary queue pressure
+    // or an interrupted system call, and keep the socket for those errors.
+    for (uint8_t attempt = 0; attempt < 2; ++attempt)
     {
-      delay(1);
-      sent = send(udp_socket, buf, len, 0);
-    }
+      const ssize_t sent = send(udp_socket, buf, len, 0);
+      if (sent == (ssize_t)len)
+      {
+        return len;
+      }
 
-    if (sent < 0)
-    {
+      if (sent >= 0)
+      {
+        if (errcode != NULL)
+        {
+          *errcode = (uint8_t)EIO;
+        }
+        return 0;
+      }
+
       const int error = errno;
+      const bool temporary_error =
+          error == EAGAIN || error == EWOULDBLOCK ||
+          error == EINTR || error == ENOMEM || error == ENOBUFS;
+
+      if (temporary_error && attempt == 0)
+      {
+        if (error != EINTR)
+        {
+          delay(1);
+        }
+        continue;
+      }
+
       if (errcode != NULL)
       {
         *errcode = (uint8_t)error;
       }
 
-      if (error != EAGAIN && error != EWOULDBLOCK &&
-          error != EINTR && error != ENOMEM && error != ENOBUFS &&
-          error != EMSGSIZE)
+      // EMSGSIZE describes this datagram, not a broken socket. Transient
+      // queue errors are also recoverable; close only on socket/link errors.
+      if (!temporary_error && error != EMSGSIZE)
       {
         arduino_wifi_transport_socket_close();
       }
       return 0;
     }
 
-    return (size_t)sent;
+    return 0;
   }
 
   size_t arduino_wifi_transport_read(
@@ -223,10 +268,19 @@ extern "C"
       *errcode = 0;
     }
 
+    if (transport == NULL || transport->args == NULL || buf == NULL || len == 0)
+    {
+      if (errcode != NULL)
+      {
+        *errcode = (uint8_t)EINVAL;
+      }
+      return 0;
+    }
+
     const struct micro_ros_agent_locator * locator =
         (const struct micro_ros_agent_locator *)transport->args;
 
-    if (len == 0 || !arduino_wifi_transport_ensure_socket(locator))
+    if (!arduino_wifi_transport_ensure_socket(locator))
     {
       return 0;
     }
@@ -277,9 +331,29 @@ extern "C"
 
       if (ready > 0)
       {
-        const ssize_t received = recv(udp_socket, buf, len, 0);
+        // recvmsg() exposes the original datagram length and sets MSG_TRUNC
+        // when the XRCE packet does not fit in the caller-provided buffer.
+        // Never pass a truncated packet to the Micro XRCE-DDS decoder.
+        struct iovec receive_vector = {};
+        receive_vector.iov_base = buf;
+        receive_vector.iov_len = len;
+
+        struct msghdr receive_message = {};
+        receive_message.msg_iov = &receive_vector;
+        receive_message.msg_iovlen = 1;
+
+        const ssize_t received = recvmsg(udp_socket, &receive_message, 0);
         if (received >= 0)
         {
+          if ((size_t)received > len || (receive_message.msg_flags & MSG_TRUNC) != 0)
+          {
+            if (errcode != NULL)
+            {
+              *errcode = (uint8_t)EMSGSIZE;
+            }
+            return 0;
+          }
+
           return (size_t)received;
         }
 

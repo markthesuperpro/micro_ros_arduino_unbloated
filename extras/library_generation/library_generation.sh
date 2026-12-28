@@ -26,6 +26,16 @@ fi
 
 shift $((OPTIND-1))
 
+# Keep the network-manifest workaround scoped to ESP32-C3 builds only.
+ESP32C3_BUILD=0
+for selected_platform in "${PLATFORMS[@]}"; do
+    case "$selected_platform" in
+        esp32c3|esp32c3_unbloated|esp32c3_lidar)
+            ESP32C3_BUILD=1
+            ;;
+    esac
+done
+
 ######## Init ########
 
 apt update
@@ -35,7 +45,89 @@ cd /uros_ws
 source /opt/ros/$ROS_DISTRO/setup.bash
 source install/local_setup.bash
 
-ros2 run micro_ros_setup create_firmware_ws.sh generate_lib
+# micro_ros_setup's Humble create_ws.sh pipes an unverified curl response
+# directly into yaml_filter.py. A transient/truncated HTTP response then
+# aborts PyYAML and leaves no firmware workspace. For C3 builds, fetch a
+# pinned Humble ros2.repos snapshot, validate it, and make create_ws.sh use
+# that local file. Other board builds retain the upstream default path.
+if [[ "$ESP32C3_BUILD" == "1" ]]; then
+    ROS2_REPOS_FILE=/tmp/micro_ros_arduino_humble_ros2.repos
+    ROS2_REPOS_URL=https://raw.githubusercontent.com/ros2/ros2/580fd2bbcdd94a1c59d3ab8be5770ea4abe74e6d/ros2.repos
+
+    if ! curl --fail --location --silent --show-error \
+        --retry 5 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 15 --max-time 90 \
+        "$ROS2_REPOS_URL" -o "$ROS2_REPOS_FILE"; then
+        echo "ERROR: Could not download the pinned Humble ROS 2 repository manifest." >&2
+        exit 1
+    fi
+
+    if ! python3 - "$ROS2_REPOS_FILE" <<'PY'
+import sys
+import yaml
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as manifest_file:
+        manifest = yaml.safe_load(manifest_file)
+except Exception as error:
+    raise SystemExit(f"ERROR: Downloaded ROS 2 repository manifest is invalid YAML: {error}")
+
+if not isinstance(manifest, dict) or not isinstance(manifest.get("repositories"), dict):
+    raise SystemExit("ERROR: ROS 2 repository manifest has no top-level repositories mapping.")
+PY
+    then
+        exit 1
+    fi
+
+    MICROROS_SETUP_PREFIX="$(ros2 pkg prefix micro_ros_setup)" || exit $?
+    CREATE_WS_SCRIPT="$MICROROS_SETUP_PREFIX/lib/micro_ros_setup/create_ws.sh"
+    if [[ ! -f "$CREATE_WS_SCRIPT" ]]; then
+        echo "ERROR: micro_ros_setup create_ws.sh not found at: $CREATE_WS_SCRIPT" >&2
+        exit 1
+    fi
+
+    if ! python3 - "$CREATE_WS_SCRIPT" <<'PY'
+import sys
+from pathlib import Path
+
+script_path = Path(sys.argv[1])
+script = script_path.read_text(encoding="utf-8")
+old = (
+    "curl -s https://raw.githubusercontent.com/ros2/ros2/humble/ros2.repos |\\
+"
+    "    ros2 run micro_ros_setup yaml_filter.py ${PACKAGES} > ros2.repos"
+)
+new = (
+    'ros2 run micro_ros_setup yaml_filter.py "${PACKAGES}" '
+    '< "${MICROROS_ROS2_REPOS_FILE}" > ros2.repos'
+)
+
+if new in script:
+    raise SystemExit(0)
+if script.count(old) != 1:
+    raise SystemExit(
+        "ERROR: Unexpected micro_ros_setup create_ws.sh content; "
+        "refusing to apply an unsafe text patch."
+    )
+
+script_path.write_text(script.replace(old, new), encoding="utf-8")
+PY
+    then
+        exit 1
+    fi
+
+    export MICROROS_ROS2_REPOS_FILE="$ROS2_REPOS_FILE"
+fi
+
+if ! ros2 run micro_ros_setup create_firmware_ws.sh generate_lib; then
+    echo "ERROR: micro_ros_setup failed while creating the generate_lib firmware workspace." >&2
+    exit 1
+fi
+
+if [[ ! -d firmware/mcu_ws || ! -d firmware/dev_ws ]]; then
+    echo "ERROR: micro_ros_setup returned without creating firmware/mcu_ws and firmware/dev_ws." >&2
+    exit 1
+fi
 
 ######## Adding extra packages ########
 pushd firmware/mcu_ws > /dev/null

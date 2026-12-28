@@ -69,7 +69,7 @@ jobs:
           mkdir -p dist/standard
           rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/standard/micro_ros_arduino/
 
-      - name: Compile ESP32-C3 Wi-Fi transport example
+      - name: Install Arduino CLI and compile standard ESP32-C3 Wi-Fi example
         shell: bash
         run: |
           set -euo pipefail
@@ -84,9 +84,6 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install esp32:esp32@3.3.12
 
-          # The standard profile contains src/esp32c3/libmicroros.a.
-          # Compile through the real Arduino core to verify archive selection,
-          # the custom Wi-Fi transport, and the sketch's C3 integration.
           arduino-cli compile \
             --fqbn esp32:esp32:esp32c3 \
             --libraries dist/standard \
@@ -108,7 +105,7 @@ jobs:
           mkdir -p dist/unbloated
           rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/unbloated/micro_ros_arduino/
 
-      - name: Build LiDAR-capable ESP32-C3 library
+      - name: Build LiDAR-capable ESP32-C3 library and verify generated configuration
         shell: bash
         run: |
           set -euo pipefail
@@ -121,58 +118,10 @@ jobs:
             microros/micro_ros_static_library_builder:humble -p esp32c3_lidar
 
           test -s src/esp32c3/libmicroros.a
-          grep -Eq '^[[:space:]]*#define UXR_CONFIG_CUSTOM_TRANSPORT_MTU[[:space:]]+1024        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y zip
-          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
-          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
-          (cd dist/lidar && zip -qr ../micro_ros_arduino-humble-esp32c3-lidar.zip micro_ros_arduino)
-          ls -lh dist/*.zip
+          grep -Eq '^[[:space:]]*#define UXR_CONFIG_CUSTOM_TRANSPORT_MTU[[:space:]]+1024$' src/uxr/client/config.h
+          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_INPUT[[:space:]]+2$' src/rmw_microxrcedds_c/config.h
+          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_OUTPUT[[:space:]]+8$' src/rmw_microxrcedds_c/config.h
 
-      - name: Upload Arduino libraries
-        uses: actions/upload-artifact@v4
-        with:
-          name: micro_ros_arduino-humble-esp32c3
-          path: dist/*.zip
-          if-no-files-found: error
-          retention-days: 14
- src/uxr/client/config.h
-          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_INPUT[[:space:]]+2        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y zip
-          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
-          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
-          ls -lh dist/*.zip
-
-      - name: Upload Arduino libraries
-        uses: actions/upload-artifact@v4
-        with:
-          name: micro_ros_arduino-humble-esp32c3
-          path: dist/*.zip
-          if-no-files-found: error
-          retention-days: 14
- src/rmw_microxrcedds_c/config.h
-          grep -Eq '^[[:space:]]*#define RMW_UXRCE_STREAM_HISTORY_OUTPUT[[:space:]]+8        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y zip
-          (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
-          (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
-          ls -lh dist/*.zip
-
-      - name: Upload Arduino libraries
-        uses: actions/upload-artifact@v4
-        with:
-          name: micro_ros_arduino-humble-esp32c3
-          path: dist/*.zip
-          if-no-files-found: error
-          retention-days: 14
- src/rmw_microxrcedds_c/config.h
           mkdir -p dist/lidar
           rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/lidar/micro_ros_arduino/
 
@@ -193,6 +142,7 @@ jobs:
           sudo apt-get install -y zip
           (cd dist/standard && zip -qr ../micro_ros_arduino-humble-esp32c3-standard.zip micro_ros_arduino)
           (cd dist/unbloated && zip -qr ../micro_ros_arduino-humble-esp32c3-unbloated.zip micro_ros_arduino)
+          (cd dist/lidar && zip -qr ../micro_ros_arduino-humble-esp32c3-lidar.zip micro_ros_arduino)
           ls -lh dist/*.zip
 
       - name: Upload Arduino libraries

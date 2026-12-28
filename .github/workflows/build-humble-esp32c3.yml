@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - build/humble-esp32c3
+  pull_request:
+    branches:
+      - build/humble-esp32c3
 
 permissions:
   contents: read

@@ -153,6 +153,33 @@ The default manual-builder fallback uses Espressif GCC 8.4.0. To select a separa
 installed compiler, set `ESP32C3_TOOLCHAIN_PREFIX`; for GCC 12 and newer also set
 `ESP32C3_MARCH=rv32imc_zicsr_zifencei`.
 
+### ESP32-C3 Wi-Fi / UDP agent connection
+
+The ESP32-C3 uses a dedicated lwIP UDP socket transport. It does not use the generic
+`WiFiUDP` buffer path. The socket binds to an automatically selected local UDP port
+and connects to the configured agent IPv4 address and port. This keeps one peer
+endpoint, avoids per-packet `WiFiUDP` receive-buffer allocations, and preserves one
+UDP datagram per transport read.
+
+Start the Agent on the host computer:
+
+```bash
+ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888 -v6
+```
+
+Pass the host computer's LAN IPv4 address and the same port to
+`set_microros_wifi_transports(ssid, password, host_ip, 8888)`. Do not use
+`127.0.0.1` or `localhost`; those addresses refer to the ESP32-C3 itself.
+Allow inbound UDP on port 8888 in the host firewall. The board and host must be
+able to communicate directly over the LAN; guest-network or wireless-client
+isolation, VLAN rules, and firewall policies can block this traffic. Router
+port-forwarding is not required for devices on the same LAN.
+
+On ESP32-C3, Wi-Fi startup is asynchronous and the transport open callback waits
+for a bounded interval (15 seconds by default). If the link drops, the socket is
+closed and created again after Wi-Fi reconnects. Override the timeout at compile
+time with `MICRO_ROS_ESP32C3_WIFI_CONNECT_TIMEOUT_MS`.
+
 ## Patch Arduino board for support precompiled libraries
 ### Patch Teensyduino
 

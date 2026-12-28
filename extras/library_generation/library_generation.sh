@@ -93,9 +93,9 @@ from pathlib import Path
 script_path = Path(sys.argv[1])
 script = script_path.read_text(encoding="utf-8")
 old = (
-    "curl -s https://raw.githubusercontent.com/ros2/ros2/humble/ros2.repos |\\
-"
-    "    ros2 run micro_ros_setup yaml_filter.py ${PACKAGES} > ros2.repos"
+    "curl -s https://raw.githubusercontent.com/ros2/ros2/humble/ros2.repos |"
+    + chr(92) + "\n"
+    + "    ros2 run micro_ros_setup yaml_filter.py ${PACKAGES} > ros2.repos"
 )
 new = (
     'ros2 run micro_ros_setup yaml_filter.py "${PACKAGES}" '

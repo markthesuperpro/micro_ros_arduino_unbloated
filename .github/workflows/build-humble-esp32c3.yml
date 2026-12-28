@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - build/humble-esp32c3
+  pull_request:
+    branches:
+      - build/humble-esp32c3
 
 permissions:
   contents: read
@@ -56,6 +59,28 @@ jobs:
           test -s src/esp32c3/libmicroros.a
           mkdir -p dist/standard
           rsync -a --exclude='.git' --exclude='.github' --exclude='dist' ./ dist/standard/micro_ros_arduino/
+
+      - name: Compile ESP32-C3 Wi-Fi transport example
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli_dir="$RUNNER_TEMP/arduino-cli"
+          mkdir -p "$cli_dir"
+          export PATH="$cli_dir:$PATH"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$cli_dir" sh -s 0.31.0
+
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+
+          # The standard profile contains src/esp32c3/libmicroros.a.
+          # Compile through the real Arduino core to verify archive selection,
+          # the custom Wi-Fi transport, and the sketch's C3 integration.
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c3 \
+            --libraries dist/standard \
+            examples/micro-ros_publisher_wifi
 
       - name: Build unbloated ESP32-C3 library
         shell: bash
